@@ -1,0 +1,203 @@
+// Unique ID for Person
+CREATE CONSTRAINT person_id IF NOT EXISTS
+FOR (p:Person) REQUIRE p.id IS UNIQUE;
+
+// Load people, handling multiple possible header names and blanks
+LOAD CSV WITH HEADERS FROM 'file:///nodes/people.csv' AS row
+
+WITH
+  // Try common header variants, trim whitespace
+  trim(coalesce(
+      row.id,
+      row.`id:ID`,
+      row.person_id,
+      row.`person_id:ID`
+  )) AS rawId,
+  trim(coalesce(row.name, row.`full_name`, row.`Name`)) AS name
+
+// Guard against null/empty IDs
+WHERE rawId IS NOT NULL AND rawId <> ''
+
+WITH CASE
+       WHEN rawId =~ '^-?[0-9]+$' THEN toInteger(rawId)
+       ELSE null
+     END AS id, name
+
+// Skip rows that still don't yield a valid integer ID
+WHERE id IS NOT NULL
+
+MERGE (p:Person {id:id})
+SET p.name = name;
+
+
+LOAD CSV WITH HEADERS FROM 'file:///edges/follows.csv' AS row
+
+WITH
+  trim(coalesce(row.person_id, row.source, row.`:START_ID`, row.`start_id`, row.`start`)) AS aRaw,
+  trim(coalesce(row.follows_id, row.target, row.`:END_ID`,   row.`end_id`,   row.`end`))   AS bRaw
+
+WHERE aRaw IS NOT NULL AND aRaw <> '' AND bRaw IS NOT NULL AND bRaw <> ''
+
+WITH
+  CASE WHEN aRaw =~ '^-?[0-9]+$' THEN toInteger(aRaw) ELSE null END AS a_id,
+  CASE WHEN bRaw =~ '^-?[0-9]+$' THEN toInteger(bRaw) ELSE null END AS b_id
+
+WHERE a_id IS NOT NULL AND b_id IS NOT NULL
+MATCH (a:Person {id:a_id}), (b:Person {id:b_id})
+MERGE (a)-[:FOLLOWS]->(b);
+
+WITH trim(coalesce(row.id, row.`id:ID`, row.person_id)) AS rawId, trim(row.name) AS name
+WHERE rawId IS NOT NULL AND rawId <> ''
+MERGE (p:Person {id: rawId})
+SET p.name = name;
+
+
+// ----- constraints for performance & uniqueness -----
+CREATE CONSTRAINT tract_id IF NOT EXISTS
+FOR (t:Tract) REQUIRE t.id IS UNIQUE;
+
+CREATE CONSTRAINT county_key IF NOT EXISTS
+FOR (c:County) REQUIRE (c.name, c.state) IS UNIQUE;
+
+CREATE CONSTRAINT state_name IF NOT EXISTS
+FOR (s:State) REQUIRE s.name IS UNIQUE;
+
+// ----- load census tracts as nodes -----
+LOAD CSV WITH HEADERS FROM 'file:///FoodAccessResearchAtlas.csv' AS row
+
+WITH
+  trim(row.CensusTract)        AS tractId,
+  trim(row.State)              AS stateName,
+  trim(row.County)             AS countyName,
+  row
+WHERE tractId IS NOT NULL AND tractId <> ''
+
+MERGE (t:Tract {id: toInteger(tractId)})
+
+// set a handful of useful properties (add more as needed)
+SET
+  t.urban                = CASE WHEN row.Urban IS NULL OR row.Urban='' THEN NULL ELSE toInteger(row.Urban) END,
+  t.pop2010              = CASE WHEN row.Pop2010 IS NULL OR row.Pop2010='' THEN NULL ELSE toInteger(row.Pop2010) END,
+  t.ohu2010              = CASE WHEN row.OHU2010 IS NULL OR row.OHU2010='' THEN NULL ELSE toInteger(row.OHU2010) END,
+  t.hunvFlag             = CASE WHEN row.HUNVFlag IS NULL OR row.HUNVFlag='' THEN NULL ELSE toInteger(row.HUNVFlag) END,
+  t.lila_1and10          = CASE WHEN row.LILATracts_1And10 IS NULL OR row.LILATracts_1And10='' THEN NULL ELSE toInteger(row.LILATracts_1And10) END,
+  t.lila_halfand10       = CASE WHEN row.LILATracts_halfAnd10 IS NULL OR row.LILATracts_halfAnd10='' THEN NULL ELSE toInteger(row.LILATracts_halfAnd10) END,
+  t.lila_1and20          = CASE WHEN row.LILATracts_1And20 IS NULL OR row.LILATracts_1And20='' THEN NULL ELSE toInteger(row.LILATracts_1And20) END,
+  t.lila_vehicle         = CASE WHEN row.LILATracts_Vehicle IS NULL OR row.LILATracts_Vehicle='' THEN NULL ELSE toInteger(row.LILATracts_Vehicle) END
+
+// ----- create / link county & state -----
+WITH t, stateName, countyName
+WHERE stateName IS NOT NULL AND stateName <> '' AND countyName IS NOT NULL AND countyName <> ''
+
+MERGE (s:State {name: stateName})
+MERGE (c:County {name: countyName, state: stateName})
+MERGE (c)-[:IN_STATE]->(s)
+MERGE (t)-[:IN_COUNTY]->(c);
+
+MATCH (t:Tract) RETURN count(t);
+MATCH (t:Tract)-[:IN_COUNTY]->(c:County)-[:IN_STATE]->(s:State)
+RETURN s.name, c.name, count(t) AS tracts ORDER BY tracts DESC LIMIT 10;
+
+// node counts by label
+MATCH (n) RETURN labels(n) AS labels, count(*) AS n
+ORDER BY n DESC;
+
+// relationship counts by type
+MATCH ()-[r]->() RETURN type(r) AS rel, count(*) AS n
+ORDER BY n DESC;
+
+// sample tract nodes
+MATCH (t:Tract) RETURN t LIMIT 5;
+
+// sample relationships (if any)
+MATCH p=()-[r]->() RETURN p LIMIT 25;
+
+// Uniqueness & lookup speed
+CREATE CONSTRAINT tract_id IF NOT EXISTS
+FOR (t:Tract) REQUIRE t.id IS UNIQUE;
+
+CREATE CONSTRAINT county_key IF NOT EXISTS
+FOR (c:County) REQUIRE (c.name, c.state) IS UNIQUE;
+
+CREATE CONSTRAINT state_name IF NOT EXISTS
+FOR (s:State) REQUIRE s.name IS UNIQUE;
+
+// Load tracts
+CALL {
+  LOAD CSV WITH HEADERS FROM 'file:///FoodAccessResearchAtlas.csv' AS row
+  WITH trim(row.CensusTract) AS tractId, row
+  WHERE tractId IS NOT NULL AND tractId <> ''
+  MERGE (t:Tract {id: toInteger(tractId)})   // use {id: tractId} if you prefer string IDs
+  SET
+    t.urban          = CASE WHEN row.Urban = '' THEN NULL ELSE toInteger(row.Urban) END,
+    t.pop2010        = CASE WHEN row.Pop2010 = '' THEN NULL ELSE toInteger(row.Pop2010) END,
+    t.ohu2010        = CASE WHEN row.OHU2010 = '' THEN NULL ELSE toInteger(row.OHU2010) END,
+    t.hunvFlag       = CASE WHEN row.HUNVFlag = '' THEN NULL ELSE toInteger(row.HUNVFlag) END,
+    t.lila_1and10    = CASE WHEN row.LILATracts_1And10 = '' THEN NULL ELSE toInteger(row.LILATracts_1And10) END,
+    t.lila_halfand10 = CASE WHEN row.LILATracts_halfAnd10 = '' THEN NULL ELSE toInteger(row.LILATracts_halfAnd10) END,
+    t.lila_1and20    = CASE WHEN row.LILATracts_1And20 = '' THEN NULL ELSE toInteger(row.LILATracts_1And20) END,
+    t.lila_vehicle   = CASE WHEN row.LILATracts_Vehicle = '' THEN NULL ELSE toInteger(row.LILATracts_Vehicle) END
+} IN TRANSACTIONS OF 10000 ROWS;
+
+// Link County and State
+CALL {
+  LOAD CSV WITH HEADERS FROM 'file:///FoodAccessResearchAtlas.csv' AS row
+  WITH trim(row.CensusTract) AS tractId,
+       trim(row.State) AS stateName,
+       trim(row.County) AS countyName
+  WHERE tractId <> '' AND stateName <> '' AND countyName <> ''
+  MATCH (t:Tract {id: toInteger(tractId)})   // use {id: tractId} if string IDs
+  MERGE (s:State {name: stateName})
+  MERGE (c:County {name: countyName, state: stateName})
+  MERGE (c)-[:IN_STATE]->(s)
+  MERGE (t)-[:IN_COUNTY]->(c)
+} IN TRANSACTIONS OF 10000 ROWS;
+
+MATCH ()-[r]->() RETURN type(r), count(*) ORDER BY count(*) DESC;
+MATCH p=(t:Tract)-[:IN_COUNTY]->(:County)-[:IN_STATE]->(:State)
+RETURN p LIMIT 50;
+
+DROP CONSTRAINT tract_id IF EXISTS;
+CREATE CONSTRAINT tract_id IF NOT EXISTS
+FOR (t:Tract) REQUIRE t.id IS UNIQUE;
+
+SHOW DATABASES;
+MATCH (n) RETURN labels(n), count(*) ORDER BY count(*) DESC;
+MATCH ()-[r]->() RETURN type(r), count(*) ORDER BY count(*) DESC;
+
+MATCH (n) RETURN labels(n) AS labels, count(*) AS n ORDER BY n DESC;
+MATCH (n) WHERE size(labels(n))=0 RETURN count(n) AS unlabeled;
+
+// Tracts (nodes with an 'id' from the CSV)
+MATCH (n) WHERE exists(n.id) AND NOT n:Tract
+SET n:Tract;
+
+// Counties (nodes that have both name and state but no label yet)
+MATCH (n) WHERE exists(n.name) AND exists(n.state) AND NOT n:County
+SET n:County;
+
+// States (nodes that only have a name and no state field)
+MATCH (n) WHERE exists(n.name) AND NOT exists(n.state) AND NOT n:State
+SET n:State;
+
+MERGE (t:Tract {id: toInteger(row.CensusTract)})
+MERGE (c:County {name: trim(row.County), state: trim(row.State)})
+MERGE (s:State  {name: trim(row.State)})
+
+DROP CONSTRAINT tract_id IF EXISTS;
+CREATE CONSTRAINT tract_id IF NOT EXISTS
+FOR (t:Tract) REQUIRE t.id IS UNIQUE;
+
+DROP CONSTRAINT county_key IF EXISTS;
+CREATE CONSTRAINT county_key IF NOT EXISTS
+FOR (c:County) REQUIRE (c.name, c.state) IS UNIQUE;
+
+DROP CONSTRAINT state_name IF EXISTS;
+CREATE CONSTRAINT state_name IF NOT EXISTS
+FOR (s:State) REQUIRE s.name IS UNIQUE;
+
+MATCH (t:Tract) RETURN count(t);
+MATCH (t:Tract)-[:IN_COUNTY]->(:County)-[:IN_STATE]->(:State)
+RETURN count(t) AS tracts_with_geo;
+
+
