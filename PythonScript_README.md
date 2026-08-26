@@ -1,32 +1,62 @@
-a Python CLI script (quickest: run once to load),
+# Food Access Neo4j Import Script
 
-a tiny FastAPI backend (hit an endpoint to (re)load anytime).
+This guide covers loading the Food Access Research Atlas dataset into a local Neo4j database with a Python script.
 
-Neo4j doesn’t use SQL tables; you’ll define labels (e.g., :Tract, :County, :State) and constraints (unique keys). The code below creates those and ingests your CSV in batches.
+The import creates graph entities such as `Tract`, `County`, and `State` and loads the CSV data into Neo4j.
 
-Prereqs (macOS, Homebrew install)
-# Make sure Neo4j is running
+## Prerequisites
+
+Make sure Neo4j is running locally.
+
+If Neo4j was installed with Homebrew:
+
+```bash
 brew services start neo4j
+```
 
-# Set/know your password (first run often forces a change)
+If needed, change the default Neo4j password:
+
+```bash
 cypher-shell -u neo4j -p neo4j --change-password
-# …then reconnect once with the new password to confirm
-cypher-shell -u neo4j -p '<YOUR_PASSWORD>' "RETURN 1;"
+```
 
+Verify the new credentials:
 
-Python deps:
+```bash
+cypher-shell   -u neo4j   -p '<YOUR_PASSWORD>'   "RETURN 1;"
+```
 
-python3 -m venv .venv && source .venv/bin/activate
+## Create a Virtual Environment
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+## Install Dependencies
+
+```bash
 pip install neo4j pandas fastapi uvicorn python-dotenv
+```
 
+## Configure the Environment
 
-Create a .env in your project folder:
+Create a `.env` file in the project directory:
 
+```env
 NEO4J_URI=bolt://localhost:7687
 NEO4J_USER=neo4j
 NEO4J_PASSWORD=<YOUR_PASSWORD>
 NEO4J_DATABASE=neo4j
 CSV_PATH=/absolute/path/to/FoodAccessResearchAtlas.csv
+```
 
-Run: 
+Update `NEO4J_PASSWORD` and `CSV_PATH` for your local setup.
+
+## Run the Import
+
+```bash
 python import_food_access.py
+```
+
+The script connects to Neo4j using the values in `.env` and loads the Food Access Research Atlas data into the graph.

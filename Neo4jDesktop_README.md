@@ -1,65 +1,73 @@
-Neo4j Desktop (local app, no Docker)
+# Neo4j Desktop Setup
 
-Install Neo4j Desktop and create/start a database.
+This guide covers loading Food Access Research Atlas data into a local Neo4j database using Neo4j Desktop.
 
-Open Manage → Open Folder → Import; drop your CSVs there.
+## Create a Local Database
 
-Open Neo4j Browser (from Desktop) and run:
+Open Neo4j Desktop and create a new project.
 
-// File is in the DB's Import folder
-LOAD CSV WITH HEADERS FROM 'file:///people.csv' AS row
-MERGE (p:Person {id: row.id}) SET p.name = row.name;
+Inside the project:
 
-LOAD CSV WITH HEADERS FROM 'file:///follows.csv' AS row
-MATCH (a:Person {id: row.person_id}), (b:Person {id: row.follows_id})
-MERGE (a)-[:FOLLOWS]->(b);
+1. Add a local DBMS.
+2. Give the database a name, such as `FoodAccessResearchAtlas`.
+3. Set a password.
+4. Start the database.
 
+## Add the CSV File
 
-Tip: In Browser, run :play import for a quick guided flow (drag-and-drop supported in Desktop).
+Open the database import directory:
 
-3. Launch Neo4j Desktop
+**Manage → Open Folder → Import**
 
-Open from Applications → Neo4j Desktop.
-If prompted for permissions, click Open.
+Copy `FoodAccessResearchAtlas.csv` into that folder.
 
-4. Sign in or skip
+Neo4j Desktop reads local CSV files from the database import directory.
 
-You’ll be asked to sign in with a Neo4j account (you can skip for local use or create a free account).
+## Load the Food Access Dataset
 
-5. Create a project and database
+Open Neo4j Browser and run:
 
-Click “+ New Project”
-
-Inside it → “Add Database” → “Local DBMS”
-
-Give it a name, e.g. FoodAccessResearchAtlas
-
-Choose a password (you’ll use this for Cypher queries)
-
-Click Start
-
-Neo4j Desktop will spin up a full local DB.
-You’ll see a “Manage” button to open Neo4j Browser.
-
- 6. Import your CSV data
-
-Click the small gear ⚙️ beside your database → “Open Folder → Import”
-
-Copy your FoodAccessResearchAtlas.csv file there
-
-In Browser (which opens automatically), run:
-
+```cypher
 LOAD CSV WITH HEADERS FROM 'file:///FoodAccessResearchAtlas.csv' AS row
-WITH row WHERE row.CensusTract <> ''
+WITH row
+WHERE row.CensusTract <> ''
 MERGE (t:Tract {id: row.CensusTract})
-SET t.State = row.State, t.County = row.County, t.Pop2010 = toInteger(row.Pop2010);
+SET t.State = row.State,
+    t.County = row.County,
+    t.Pop2010 = toInteger(row.Pop2010);
+```
 
+Verify the imported data:
 
-Run:
+```cypher
+MATCH (t:Tract)
+RETURN t
+LIMIT 25;
+```
 
-MATCH (t:Tract) RETURN t LIMIT 25;
+Switch to **Graph View** to visualize the resulting nodes.
 
+## Loading Other CSV Files
 
-Switch to Graph View to visualize nodes and relationships.
+For a node file:
 
-Neo4j Desktop → DB Manage → Open Folder → Import (drop CSV) → open Browser and run LOAD CSV from file:///....
+```cypher
+LOAD CSV WITH HEADERS FROM 'file:///people.csv' AS row
+MERGE (p:Person {id: row.id})
+SET p.name = row.name;
+```
+
+For a relationship file:
+
+```cypher
+LOAD CSV WITH HEADERS FROM 'file:///follows.csv' AS row
+MATCH (a:Person {id: row.person_id}),
+      (b:Person {id: row.follows_id})
+MERGE (a)-[:FOLLOWS]->(b);
+```
+
+Neo4j Browser also includes an import walkthrough:
+
+```text
+:play import
+```
